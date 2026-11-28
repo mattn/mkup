@@ -39,15 +39,17 @@ clean:
 	rm -rf $(BIN) goxz
 	go clean
 
-.PHONY: bump
-bump: $(GOBIN)/gobump
+.PHONY: bump bump-force
+bump: GOBUMP_CMD := up
+bump-force: GOBUMP_CMD := patch
+bump bump-force: $(GOBIN)/gobump
 ifneq ($(shell git status --porcelain),)
 	$(error git workspace is dirty)
 endif
 ifneq ($(shell git rev-parse --abbrev-ref HEAD),master)
 	$(error current branch is not master)
 endif
-	@gobump up -w .
+	@gobump $(GOBUMP_CMD) -w .
 	git commit -am "bump up version to $(VERSION)"
 	git tag "v$(VERSION)"
 	git push origin master
