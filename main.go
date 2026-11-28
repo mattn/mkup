@@ -51,7 +51,8 @@ const (
 		blackfriday.FencedCode |
 		blackfriday.Autolink |
 		blackfriday.Strikethrough |
-		blackfriday.SpaceHeadings
+		blackfriday.SpaceHeadings |
+		blackfriday.Footnotes
 )
 
 var (
