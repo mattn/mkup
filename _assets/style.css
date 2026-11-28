@@ -5,3 +5,8 @@ pre {
   background-color: black;
   padding: 1em;
 }
+.markdown-body img {
+  max-width: 100%;
+  max-height: 100vh;
+  height: auto;
+}
