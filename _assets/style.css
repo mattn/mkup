@@ -1,11 +1,37 @@
+html {
+  color-scheme: light dark;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+body {
+  margin: 0;
+  background-color: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) body {
+    background-color: #0d1117;
+  }
+}
+html[data-theme="dark"] body {
+  background-color: #0d1117;
+}
 .markdown-body {
-  margin: 2em;
+  box-sizing: border-box;
+  min-width: 200px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 45px;
 }
-pre {
-  background-color: black;
-  padding: 1em;
+@media (max-width: 767px) {
+  .markdown-body {
+    padding: 15px;
+  }
 }
-.markdown-body img {
-  max-width: 100%;
-  height: auto;
+.markdown-body pre code.hljs {
+  padding: 0;
+  background: transparent;
 }
