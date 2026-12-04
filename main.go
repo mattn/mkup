@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/fswatcher/fswatcher"
 
@@ -107,37 +109,13 @@ func main() {
 
 	fsw, err := fswatcher.NewWatcher()
 	if err != nil {
-		panic(err)
-	}
-
-	go func() {
-		fsw.Add(cwd, fswatcher.All)
-		err = filepath.Walk(cwd, func(path string, info os.FileInfo, err error) error {
-			if info == nil {
-				return err
-			}
-			if !info.IsDir() {
-				return nil
-			}
-			fsw.Add(path, fswatcher.All)
-			return nil
-		})
-
-		for {
-			select {
-			case event := <-fsw.Events:
-				if path, err := filepath.Rel(cwd, event.Name); err == nil {
-					path = "/" + filepath.ToSlash(path)
-					log.Println("reload", path)
-					lrs.Reload(path, true)
-				}
-			case err := <-fsw.Errors:
-				if err != nil {
-					log.Println(err)
-				}
-			}
+		log.Printf("cannot watch files, live reload disabled: %v", err)
+		if errors.Is(err, syscall.EMFILE) && runtime.GOOS == "linux" {
+			log.Println("hint: increase the inotify limit, e.g. sudo sysctl fs.inotify.max_user_instances=512")
 		}
-	}()
+	} else {
+		go watch(fsw, cwd, lrs)
+	}
 
 	fs := http.FileServer(http.Dir(cwd))
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -187,4 +165,33 @@ func main() {
 
 	fmt.Fprintln(os.Stderr, "Listening at "+*addr)
 	log.Fatal(server.ListenAndServe())
+}
+
+func watch(fsw *fswatcher.Watcher, cwd string, lrs *livereload.Server) {
+	fsw.Add(cwd, fswatcher.All)
+	filepath.Walk(cwd, func(path string, info os.FileInfo, err error) error {
+		if info == nil {
+			return err
+		}
+		if !info.IsDir() {
+			return nil
+		}
+		fsw.Add(path, fswatcher.All)
+		return nil
+	})
+
+	for {
+		select {
+		case event := <-fsw.Events:
+			if path, err := filepath.Rel(cwd, event.Name); err == nil {
+				path = "/" + filepath.ToSlash(path)
+				log.Println("reload", path)
+				lrs.Reload(path, true)
+			}
+		case err := <-fsw.Errors:
+			if err != nil {
+				log.Println(err)
+			}
+		}
+	}
 }
