@@ -30,13 +30,12 @@ var revision = "HEAD"
 const (
 	template = `
 <!DOCTYPE html>
-<html>
+<html data-theme="%s">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%s</title>
-<link rel="stylesheet" href="/_assets/sanitize.css" media="all">
-<link rel="stylesheet" href="/_assets/style.css" media="all">
-<link rel="stylesheet" href="/_assets/github-dark.css" media="all">
+%s<link rel="stylesheet" href="/_assets/style.css" media="all">
 <script src="/_assets/highlight.min.js"></script>
 <script>hljs.highlightAll();</script>
 <script>document.write('<script src="'
@@ -60,7 +59,28 @@ const (
 var (
 	addr        = flag.String("http", ":8000", "HTTP service address (e.g., ':8000')")
 	usehttpport = flag.Bool("usehttpport", false, "serve LiveReload on the same port as HTTP")
+	theme       = flag.String("theme", "auto", "color theme: auto, light or dark")
 )
+
+// stylesheets returns the <link> elements for the given theme.
+func stylesheets(theme string) (string, error) {
+	switch theme {
+	case "auto":
+		return `<link rel="stylesheet" href="/_assets/github-markdown.css" media="all">
+<link rel="stylesheet" href="/_assets/github.css" media="(prefers-color-scheme: light)">
+<link rel="stylesheet" href="/_assets/github-dark.css" media="(prefers-color-scheme: dark)">
+`, nil
+	case "light":
+		return `<link rel="stylesheet" href="/_assets/github-markdown-light.css" media="all">
+<link rel="stylesheet" href="/_assets/github.css" media="all">
+`, nil
+	case "dark":
+		return `<link rel="stylesheet" href="/_assets/github-markdown-dark.css" media="all">
+<link rel="stylesheet" href="/_assets/github-dark.css" media="all">
+`, nil
+	}
+	return "", fmt.Errorf("unknown theme %q: must be auto, light or dark", theme)
+}
 
 func useLiveReloadPort(lrs *livereload.Server) string {
 	go func() {
@@ -91,6 +111,11 @@ func useHttpPort(lrs *livereload.Server) string {
 func main() {
 	runtime.GOMAXPROCS(runtime.NumCPU())
 	flag.Parse()
+	links, err := stylesheets(*theme)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	cwd, _ := os.Getwd()
 	root, err := os.OpenRoot(cwd)
 	if err != nil {
@@ -152,7 +177,7 @@ func main() {
 			blackfriday.WithRenderer(renderer),
 			blackfriday.WithExtensions(extensions),
 		)
-		w.Write(fmt.Appendf(nil, template, name, lrjsPath, string(b)))
+		w.Write(fmt.Appendf(nil, template, *theme, name, links, lrjsPath, string(b)))
 	})
 
 	server := &http.Server{
