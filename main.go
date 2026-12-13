@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -82,7 +84,44 @@ func stylesheets(theme string) (string, error) {
 	return "", fmt.Errorf("unknown theme %q: must be auto, light or dark", theme)
 }
 
+// maxPortTries is how many consecutive ports are tried when the default
+// port is already in use.
+const maxPortTries = 100
+
+// listen listens on addr. If fallback is true and the port is already in
+// use, the following ports are tried in order.
+func listen(addr string, fallback bool) (net.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err == nil || !fallback || !errors.Is(err, syscall.EADDRINUSE) {
+		return ln, err
+	}
+	host, portStr, serr := net.SplitHostPort(addr)
+	if serr != nil {
+		return nil, err
+	}
+	port, serr := strconv.Atoi(portStr)
+	if serr != nil {
+		return nil, err
+	}
+	for i := 1; i < maxPortTries && port+i <= 65535; i++ {
+		next := net.JoinHostPort(host, strconv.Itoa(port+i))
+		ln, nerr := net.Listen("tcp", next)
+		if nerr == nil {
+			return ln, nil
+		}
+		if !errors.Is(nerr, syscall.EADDRINUSE) {
+			return nil, nerr
+		}
+	}
+	return nil, err
+}
+
 func useLiveReloadPort(lrs *livereload.Server) string {
+	ln, err := listen(":35729", true)
+	if err != nil {
+		log.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
 	go func() {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/livereload.js", func(w http.ResponseWriter, r *http.Request) {
@@ -95,9 +134,9 @@ func useLiveReloadPort(lrs *livereload.Server) string {
 			w.Write(b)
 		})
 		mux.Handle("/", lrs)
-		log.Fatal(http.ListenAndServe(":35729", mux))
+		log.Fatal(http.Serve(ln, mux))
 	}()
-	return "(location.hostname || 'localhost') + ':35729/livereload.js?snipver=1'"
+	return fmt.Sprintf("(location.hostname || 'localhost') + ':%d/livereload.js?snipver=1'", port)
 }
 
 //go:embed _assets
@@ -181,15 +220,26 @@ func main() {
 	})
 
 	server := &http.Server{
-		Addr: *addr,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			log.Printf("%s %s %s", r.RemoteAddr, r.Method, r.URL.RequestURI())
 			http.DefaultServeMux.ServeHTTP(w, r)
 		}),
 	}
 
-	fmt.Fprintln(os.Stderr, "Listening at "+*addr)
-	log.Fatal(server.ListenAndServe())
+	// Fall back to the next free port only when -http was not given.
+	explicit := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "http" {
+			explicit = true
+		}
+	})
+	ln, err := listen(*addr, !explicit)
+	if err != nil {
+		log.Fatal(err)
+	}
+	host, _, _ := net.SplitHostPort(*addr)
+	fmt.Fprintln(os.Stderr, "Listening at "+net.JoinHostPort(host, strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)))
+	log.Fatal(server.Serve(ln))
 }
 
 func watch(fsw *fswatcher.Watcher, cwd string, lrs *livereload.Server) {
