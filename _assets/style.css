@@ -35,3 +35,6 @@ html[data-theme="dark"] body {
   padding: 0;
   background: transparent;
 }
+.markdown-body .footnotes > hr {
+  display: none;
+}

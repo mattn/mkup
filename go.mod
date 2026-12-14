@@ -5,7 +5,7 @@ go 1.25.0
 require (
 	github.com/fswatcher/fswatcher v0.1.0
 	github.com/omeid/livereload v0.0.0-20180903043807-18d58b752b26
-	github.com/russross/blackfriday/v2 v2.1.0
+	github.com/yuin/goldmark v1.8.7
 )
 
 require (
