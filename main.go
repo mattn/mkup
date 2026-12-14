@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"embed"
 	"errors"
 	"flag"
@@ -16,11 +17,16 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unicode"
 
 	"github.com/fswatcher/fswatcher"
 
 	"github.com/omeid/livereload"
-	"github.com/russross/blackfriday/v2"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/renderer/html"
 )
 
 const name = "mkup"
@@ -49,13 +55,22 @@ const (
 </body>
 </html>
 `
-	extensions = blackfriday.NoIntraEmphasis |
-		blackfriday.Tables |
-		blackfriday.FencedCode |
-		blackfriday.Autolink |
-		blackfriday.Strikethrough |
-		blackfriday.SpaceHeadings |
-		blackfriday.Footnotes
+)
+
+// md converts GitHub Flavored Markdown (tables, strikethrough, autolinks
+// and task lists) with footnotes to HTML. Raw HTML is passed through, as
+// GitHub does for elements like <details> and <kbd>.
+var md = goldmark.New(
+	goldmark.WithExtensions(
+		extension.GFM,
+		extension.Footnote,
+	),
+	goldmark.WithParserOptions(
+		parser.WithAutoHeadingID(),
+	),
+	goldmark.WithRendererOptions(
+		html.WithUnsafe(),
+	),
 )
 
 var (
@@ -210,13 +225,12 @@ func main() {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		renderer := blackfriday.NewHTMLRenderer(blackfriday.HTMLRendererParameters{})
-		b = blackfriday.Run(
-			b,
-			blackfriday.WithRenderer(renderer),
-			blackfriday.WithExtensions(extensions),
-		)
-		w.Write(fmt.Appendf(nil, template, *theme, name, links, lrjsPath, string(b)))
+		var buf bytes.Buffer
+		if err := md.Convert(b, &buf, parser.WithContext(parser.NewContext(parser.WithIDs(newHeadingIDs())))); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		w.Write(fmt.Appendf(nil, template, *theme, name, links, lrjsPath, buf.String()))
 	})
 
 	server := &http.Server{
@@ -269,4 +283,41 @@ func watch(fsw *fswatcher.Watcher, cwd string, lrs *livereload.Server) {
 			}
 		}
 	}
+}
+
+// headingIDs generates heading ids the way GitHub does: lowercased, with
+// punctuation removed and spaces replaced by '-'. Unlike goldmark's
+// default, non-ASCII letters such as Japanese are kept.
+type headingIDs struct {
+	used map[string]bool
+}
+
+func newHeadingIDs() *headingIDs {
+	return &headingIDs{used: map[string]bool{}}
+}
+
+func (h *headingIDs) Generate(value []byte, kind ast.NodeKind) []byte {
+	var sb strings.Builder
+	for _, r := range strings.ToLower(string(value)) {
+		switch {
+		case r == ' ':
+			sb.WriteRune('-')
+		case r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.Is(unicode.M, r):
+			sb.WriteRune(r)
+		}
+	}
+	base := sb.String()
+	if base == "" {
+		base = "heading"
+	}
+	id := base
+	for i := 1; h.used[id]; i++ {
+		id = base + "-" + strconv.Itoa(i)
+	}
+	h.used[id] = true
+	return []byte(id)
+}
+
+func (h *headingIDs) Put(value []byte) {
+	h.used[string(value)] = true
 }
