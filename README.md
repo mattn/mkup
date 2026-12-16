@@ -18,6 +18,12 @@ Then open `http://localhost:8000/README.md` in your browser.
 
 The stylesheet is based on [github-markdown-css](https://github.com/sindresorhus/github-markdown-css).
 
+The bundled third-party files in `_assets` (github-markdown-css, highlight.js and livereload-js) can be updated to their latest versions on npm with:
+
+```shell
+$ go generate
+```
+
 ## Installation
 
 ```shell
