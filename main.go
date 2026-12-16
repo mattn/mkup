@@ -45,7 +45,7 @@ const (
 <title>%s</title>
 %s<link rel="stylesheet" href="/_assets/style.css" media="all">
 <script src="/_assets/highlight.min.js"></script>
-<script>hljs.highlightAll();</script>
+<script>hljs.configure({cssSelector: 'pre code[class*="language-"]'}); hljs.highlightAll();</script>
 <script>document.write('<script src="'
 	+ location.protocol + '//'
 	+ %s + '"\>\</script\>')</script>
@@ -153,6 +153,8 @@ func useLiveReloadPort(lrs *livereload.Server) string {
 	}()
 	return fmt.Sprintf("(location.hostname || 'localhost') + ':%d/livereload.js?snipver=1'", port)
 }
+
+//go:generate go run assets_gen.go
 
 //go:embed _assets
 var local embed.FS
